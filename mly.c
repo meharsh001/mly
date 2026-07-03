@@ -13,7 +13,7 @@
 #define PROGRAM_NAME ".mly!"
 
 // compile with the 'exec' command and extra posix stuff. Very stupid.
-#define LET_ME_SHOOT_MY_OWN_FOOT 1
+#define LET_ME_SHOOT_MY_OWN_FOOT 0
 
 #if LET_ME_SHOOT_MY_OWN_FOOT
     #include <spawn.h>
@@ -67,9 +67,9 @@ typedef enum LintMode{
 typedef struct{
 
     int lintMode;
-    const char * savePath;
+    char * savePath;
     char ** buffer;
-    int lines;
+    size_t lines;
     //FILE * fd;
     int fflags; // file flags
     size_t offsetY;
@@ -95,15 +95,18 @@ char spinner(char state){
     return 'x';
 }
 
-int deallocateFile(mlyFile * inst){
+int deallocateFile(mlyFile * inst,bool doSelf){
 
     for(int i = 0; i < inst->lines; i++){
         free(inst->buffer[i]); // will work because we (questionably) malloc'ed everything.
     }
 
     free(inst->buffer);
+    free(inst->savePath);
 
-    free(inst);
+    if(doSelf){ // just so address sanitiser is clean.
+        free(inst);
+    }
 
     return 0;
 }
@@ -127,48 +130,16 @@ int saveFile(mlyFile * inst){
 
     for(int i = 0; i < inst->lines; i++){
         // incompetent.
-        fprintf(write2, "%s\n",inst->buffer[i]);
+        fprintf(write2, "%s%s",inst->buffer[i],i+1 == inst->lines ? "" : "\n");
     }
 
     fclose(write2); // already frees fd
 
-    inst->fflags ^= FILE_CHANGES_UNSAVED;
-    
-    return 0;
-}
-
-//TODO: error codes
-int cmdparse(char * command,char * env[]){
-
-    if(!command) return -5;
-
-    char * args = strtok(command, " ");
-
-    if(strlen(args) == 4){
-        if(strncmp("quit", args, 4) ==0 || strncmp("exit", args, 4) == 0){
-            should_quit = 1;
-            return 0;
-        }
-
-        #if LET_ME_SHOOT_MY_OWN_FOOT == 1
-        
-        pid_t PID;
-
-        if(strncmp("exec", args, 4) ==0){
-
-
-            FILE * prog = popen(command + strlen(args),"r");
-            return pclose(prog);
-        }
-
-        #endif
+    if(inst->fflags & FILE_CHANGES_UNSAVED){
+        inst->fflags ^= FILE_CHANGES_UNSAVED;
     }
-    
 
-    
-    return -1;
-    
-
+    return 0;
 }
 
 char * rm_char(char * line,char insertion,size_t pos){
@@ -247,15 +218,6 @@ int remove_newline(mlyFile * inst,size_t position_x,size_t position_y){
     }
 
 
-
-    for(int i = 0; i < inst->lines + 1; i++){
-        fprintf(stderr,"-x%u[%u: %s]\n",inst->lines,i,inst->buffer[i]);
-    }
-
-    //free(inst->buffer[inst->lines]);
-
-
-
     // inc and then try realloc
     char ** newBuffer = realloc(inst->buffer, sizeof(char*) * inst->lines);
 
@@ -324,9 +286,10 @@ void insert_newline(mlyFile * inst,size_t position_x,size_t position_y){
 
 }
 
-// turns out getline does NOT free itself, TODO!
-long countLines(const char * path){
-    FILE* file = fopen(path, "rw");
+// turns out getline does NOT free itself.
+//also, `ssize_t` must be enforced. IT DOESN'T CRASH **SPECIFICALLY WITH ASAN ON**, but release can and will!
+ssize_t countLines(const char * path){
+    FILE* file = fopen(path, "r");
 
     if(!file){
         printf("%s\n","ERROR reading file!");
@@ -336,6 +299,7 @@ long countLines(const char * path){
     char* line; size_t size;
 
     size_t ln = 0; ssize_t r;
+
 
     while((r = getline(&line, &size, file)) != -1){
         ln++;
@@ -351,9 +315,9 @@ long countLines(const char * path){
 mlyFile * readFile(const char * path){
 
     // wasteful
-    int sz = countLines(path);
+    ssize_t sz = countLines(path);
 
-    FILE* file = fopen(path, "rw");
+    FILE* file = fopen(path, "r");
 
     if(!file || sz == -1){
         printf("%s\n","ERROR reading file!");
@@ -364,17 +328,26 @@ mlyFile * readFile(const char * path){
 
     size_t ln = 0; ssize_t r;
 
-    char ** lines = malloc(sz * sizeof(char *));
+    sz == 0 ? sz = 1 : sz;
 
+    char ** lines = malloc(sz * sizeof(char *));
 
     while((r = getline(&line, &size, file)) != -1){
 
-        lines[ln] = malloc((r) * sizeof(char));
+
+        lines[ln] = malloc((r+1) * sizeof(char));
 
         memcpy(lines[ln], line, r);
-        lines[ln][r - 1] = '\0';
+        lines[ln][r] = '\0';
 
         ln++;
+    }
+
+    if(ln == 0){
+        ln = 1;
+        lines[0] = malloc(sizeof(char) * 57); 
+        lines[0][56] = '\0';
+        strncpy(lines[0],"mly does not like empty files :( (tmp overwrite buffer)",56);
     }
 
     free(line);
@@ -382,11 +355,72 @@ mlyFile * readFile(const char * path){
 
     fclose(file);
 
-
+    size_t plen = strlen(path);
     mlyFile * inst = malloc(sizeof(mlyFile));
-    inst->lintMode = C; inst->savePath = path; inst->buffer = lines; inst->lines = ln; inst->offsetY = 0; inst->offsetX = 0;
+    inst->savePath = malloc(sizeof(char) * (plen + 1) ); inst->savePath[plen] = '\0';
+    inst->lintMode = C; strncpy(inst->savePath,path,plen); inst->buffer = lines; inst->lines = ln; inst->offsetY = 0; inst->offsetX = 0;
 
     return inst;
+}
+
+//TODO: error codes
+// could make up a mly_result_t object
+unsigned long cmdparse(char * command,char * env[],mlyFile * inst){
+
+    if(!command) return -1;
+
+    size_t cl = strlen(command);
+    char * tmp = malloc(sizeof(char) * (cl + 1)); tmp[cl] = '\0';
+    strncpy(tmp, command, cl);
+
+    char * args = strtok(tmp, " ");
+
+
+    switch(strlen(args)){
+        case 4:
+            if(strncmp("quit", args, 4) ==0 || strncmp("exit", args, 4) == 0){
+                should_quit = 1;
+                free(tmp);
+                return 0;
+            }
+
+            #if LET_ME_SHOOT_MY_OWN_FOOT == 1
+
+            if(strncmp("exec", args, 4) ==0){
+
+
+                FILE * prog = popen(command + strlen(args),"r");
+                free(tmp);
+                return pclose(prog);
+            }
+
+            #endif
+            
+            //todo: inline file explorer
+            if(strncmp("read", args, 4) ==0 || strncmp("open", args, 4) == 0){
+                free(tmp);
+                char * path = command + 5;
+                mlyFile * new;
+                deallocateFile(inst,true);
+                new = readFile(path);
+                if(new){
+                    inst = new;
+                    return (unsigned long)inst;
+                }else{
+                    return -1;
+                }
+            }
+
+        break;
+
+    }
+    
+    free(tmp);
+    
+    
+    return -1;
+    
+
 }
 
 // TODO: needs to be freed appropriately.
@@ -440,17 +474,24 @@ char * cmdline;
 // Otherwise, search ~/.config/.mly/user.conf
 #define LOAD_DEV_CONFIG 1
 
-int main(int argc, char ** argv, char * env[]){
+//does this build randomly decide to behave non-deterministcally?
+#define IS_HAUNTED 1
+
+// literally crashes without char * env[]. WHY?!?
+int main(int argc, const char ** argv, char * env[]){
 
     mlyFile * mainFile;
 
 
     if(argc >= 2){
         mainFile = readFile(argv[1]);
-    }else{
-        printf("%s\n", "no file provided, loading default...");
-        mainFile = readFile("./test");
     }
+    #if !IS_HAUNTED
+    else if (argc==1){
+        printf("%s\n", "no file provided, loading default...");
+        mainFile = readFile("a");
+    }
+    #endif
 
 
     if(mainFile == NULL){
@@ -491,21 +532,28 @@ int main(int argc, char ** argv, char * env[]){
 
     while (true) {
 
-        int mx = getmaxx(window);
-        int my = getmaxy(window);
+        unsigned int mx = getmaxx(window);
+        unsigned int my = getmaxy(window);
 
         spinstate_base = spinner(spinstate_base);
         box(window, 0, 0);
         mvprintw(0, 1, "%c mly v%s",spinstate_base,ver);
 
-
-        int fnamesize = strlen(mainFile->savePath);
-        char flag = ' ';
-        if(mainFile->fflags & FILE_CHANGES_UNSAVED){
-            flag = '*';
+        if(should_quit){
+            endwin();
+            deallocateFile(mainFile,true);
+            printf("Thank you for using %s\n",PROGRAM_NAME);
+            return 0;
         }
 
-        mvprintw(0, mx/2 - fnamesize - 12, "[%cFile: %s]",flag,mainFile->savePath);
+        int fnamesize = strlen(mainFile->savePath);
+        char * flag = "";
+        if(mainFile->fflags & FILE_CHANGES_UNSAVED){
+            flag = "*";
+        }
+
+        mvprintw(0, mx/2 - fnamesize - 12, "[%sFile: %s]",flag,mainFile->savePath);
+        mvprintw(0, mx - 12, "[Line:%lu/%lu]",cy,mainFile->lines);
 
         wattron(window, COLOR_PAIR(1));
         mvprintw(my-1, 16, "%s", cmdline);
@@ -663,7 +711,7 @@ int main(int argc, char ** argv, char * env[]){
                 }else{
                     remove_newline(mainFile, cx, cy);
                 }
-
+                mainFile->fflags |= FILE_CHANGES_UNSAVED;
                 if(cy == mainFile->lines){
                     cy--;
                 }
@@ -676,6 +724,7 @@ int main(int argc, char ** argv, char * env[]){
         case KEY_BACKSPACE:
             if(cx <= 0){
                 cx = remove_newline(mainFile, cx, cy);
+                mainFile->fflags |= FILE_CHANGES_UNSAVED;
                 if(cy > 0 ){
                     cy--;
                 }
@@ -723,16 +772,20 @@ int main(int argc, char ** argv, char * env[]){
         }
     } else if (navmode == 1){
 
-
+        long parse;
         switch (input) {
 
         
         case ENTER_OR_CTRL_J:
             
-            if(cmdparse(cmdline,env) == -1){
+            parse = cmdparse(cmdline,env,mainFile);
+
+            if(parse == -1){
                 wattron(window, COLOR_PAIR(2));
                 mvprintw(my-1, 16, "Cmd: \"%s\" returned error: %u", cmdline,-1);
                 wattroff(window, COLOR_PAIR(2));
+            }else if (parse > 0){
+                mainFile = (mlyFile*)parse;
             }
             cmd_pos = 0;
 
@@ -740,7 +793,7 @@ int main(int argc, char ** argv, char * env[]){
                 // WILL break things later.
                 free(cmdline);
 
-            cmdline = NULL;
+            cmdline = calloc(1, sizeof(char));
         break;
 
 
@@ -796,12 +849,7 @@ int main(int argc, char ** argv, char * env[]){
         //werase(window);
         wclear(window);
 
-        if(should_quit){
-            endwin();
-            deallocateFile(mainFile);
-            printf("Thank you for using %s\n",PROGRAM_NAME);
-            return 0;
-        }
+
     
     }
 }

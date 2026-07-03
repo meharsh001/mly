@@ -1,1 +1,3 @@
 # .mly
+
+This is a text editor! It uhh... edits text...
