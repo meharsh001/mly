@@ -4,7 +4,7 @@ all:
 
 release:
 	mkdir -p ./build/bin/
-	gcc mly.c -ggdb -O0 -lncursesw -Wall -Wextra -o ./build/bin/mly && ./build/bin/mly 2> err.log
+	gcc mly.c -ggdb -O0 -lncursesw -Wall -Wextra -pedantic -o ./build/bin/mly && ./build/bin/mly 2> err.log
 
 install:
 	sudo cp ./build/bin/mly /usr/bin/mly

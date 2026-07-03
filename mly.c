@@ -296,7 +296,7 @@ ssize_t countLines(const char * path){
         return -1;
     }
 
-    char* line; size_t size;
+    char* line = NULL; size_t size;
 
     size_t ln = 0; ssize_t r;
 
@@ -324,7 +324,7 @@ mlyFile * readFile(const char * path){
         return NULL;
     }
 
-    char* line; size_t size;
+    char* line = NULL; size_t size;
 
     size_t ln = 0; ssize_t r;
 
@@ -475,7 +475,7 @@ char * cmdline;
 #define LOAD_DEV_CONFIG 1
 
 //does this build randomly decide to behave non-deterministcally?
-#define IS_HAUNTED 1
+#define IS_HAUNTED 0
 
 // literally crashes without char * env[]. WHY?!?
 int main(int argc, const char ** argv, char * env[]){
@@ -489,7 +489,7 @@ int main(int argc, const char ** argv, char * env[]){
     #if !IS_HAUNTED
     else if (argc==1){
         printf("%s\n", "no file provided, loading default...");
-        mainFile = readFile("a");
+        mainFile = readFile("./test");
     }
     #endif
 
