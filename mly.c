@@ -1,0 +1,796 @@
+
+#include <locale.h>
+#include <ctype.h>
+#include <sched.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ncurses.h>
+#include <stdbool.h>
+#include <sys/types.h>
+
+#define PROGRAM_NAME ".mly!"
+
+// compile with the 'exec' command and extra posix stuff. Very stupid.
+#define LET_ME_SHOOT_MY_OWN_FOOT 1
+
+#if LET_ME_SHOOT_MY_OWN_FOOT
+    #include <spawn.h>
+#endif
+
+#define max(a,b) (((a)>(b))?(a):(b))
+#define min(a,b) (((a)<(b))?(a):(b))
+
+#define CTRL_S 0b00010011
+#define CTRL_C 3
+#define CTRL_G 7
+#define CTRL_F 6
+#define CTRL_X 24
+// CTRL-arrow navigation (words)
+#define WORD_LEFT 42
+#define WORD_RIGHT 57
+
+//replace
+#define CTRL_H 8
+//ENTER/CTRL-J
+#define ENTER_OR_CTRL_J 10
+
+typedef struct{
+
+    void * next;
+    void * entry;
+
+}Node;
+
+typedef enum LintMode{
+
+    C,
+    CXX,
+    CS,
+    RS,
+    MD,
+    ASSEMBLY_COMMON,
+    ASSEMBLY_EM8196,
+    PYTHON,
+    LUA,
+    JAVA,
+    JS
+
+
+}LintMode;
+
+// technically would need 'dirty' checking, but vscode doesn't even bother with that tbh.
+// could use mtime (unix only?) or inotify (linux only) anyways.
+#define FILE_CHANGES_UNSAVED 0b1
+
+typedef struct{
+
+    int lintMode;
+    const char * savePath;
+    char ** buffer;
+    int lines;
+    //FILE * fd;
+    int fflags; // file flags
+    size_t offsetY;
+    size_t offsetX;
+
+} mlyFile;
+
+#define ver "0.0.1"
+
+int should_quit = 0;
+
+// always adds 3 to cx as offset. cy is +1
+unsigned int cx = 0,cy = 0;
+
+char spinner(char state){
+    switch (state) {
+        case '/':
+            return '\\';
+        case '\\':
+            return '/';
+    }
+
+    return 'x';
+}
+
+int deallocateFile(mlyFile * inst){
+
+    for(int i = 0; i < inst->lines; i++){
+        free(inst->buffer[i]); // will work because we (questionably) malloc'ed everything.
+    }
+
+    free(inst->buffer);
+
+    free(inst);
+
+    return 0;
+}
+
+//AWFUL, RUSHED IMPL
+int saveFile(mlyFile * inst){
+
+
+    //errm... error checking?
+    FILE * write = fopen(inst->savePath, "w");
+
+    // clear file crappily
+    fprintf(write, "");
+
+    fclose(write);
+
+    FILE * write2 = fopen(inst->savePath, "a");
+
+
+
+
+    for(int i = 0; i < inst->lines; i++){
+        // incompetent.
+        fprintf(write2, "%s\n",inst->buffer[i]);
+    }
+
+    fclose(write2); // already frees fd
+
+    inst->fflags ^= FILE_CHANGES_UNSAVED;
+    
+    return 0;
+}
+
+//TODO: error codes
+int cmdparse(char * command,char * env[]){
+
+    if(!command) return -5;
+
+    char * args = strtok(command, " ");
+
+    if(strlen(args) == 4){
+        if(strncmp("quit", args, 4) ==0 || strncmp("exit", args, 4) == 0){
+            should_quit = 1;
+            return 0;
+        }
+
+        #if LET_ME_SHOOT_MY_OWN_FOOT == 1
+        
+        pid_t PID;
+
+        if(strncmp("exec", args, 4) ==0){
+
+
+            FILE * prog = popen(command + strlen(args),"r");
+            return pclose(prog);
+        }
+
+        #endif
+    }
+    
+
+    
+    return -1;
+    
+
+}
+
+char * rm_char(char * line,char insertion,size_t pos){
+
+    int s = 0;
+
+    if(line == NULL) {return line;}
+
+    size_t len = strlen(line);
+
+    if(pos > len){
+        return line;
+    }
+
+    char * newStr = malloc(sizeof(char) * (len + 1));
+    newStr[len-1] = '\0';
+
+    strncpy(newStr, line ,pos - 1);
+    //newStr[pos - 1] = line[pos];
+    
+    strncpy(newStr + pos - 1, line + pos, len - pos ); // i love how c lets me offset like this!
+
+    if(!s){
+    free(line);
+    }
+
+    return newStr;
+}
+
+// remove fragment after pos
+// reallocate line
+// inject line
+
+
+// returns where the 'fragment' begins OR cursor position if invalid state. Used so backspace behaves like other editors (goes to original end of prev line.)
+int remove_newline(mlyFile * inst,size_t position_x,size_t position_y){
+
+
+    if(position_x >0 || position_y == 0){
+        return position_x;
+    }
+    size_t sl = strlen(inst->buffer[position_y - 1]);
+
+
+    size_t len1 = sl;
+    char * fragment = inst->buffer[position_y];
+    size_t fraglen = strlen(fragment);
+
+    char  * toReplace = malloc(sizeof(char) * (len1 + fraglen + 1));
+    toReplace[len1 + fraglen] = '\0';
+
+    strncpy(toReplace, inst->buffer[position_y-1], len1);
+    // append deleted line's string
+    strncpy(toReplace + len1, fragment,fraglen);
+    free(inst->buffer[position_y]);
+    free(inst->buffer[position_y-1]);
+    inst->buffer[position_y - 1] = toReplace;
+
+
+    inst->buffer[position_y] = "\0"; // so we can relocate if at the bottom.
+
+    inst->lines--;
+    
+    char * prev = inst->buffer[inst->lines];
+
+    int x;
+    // should do nothing if already at edge.
+    for(x = inst->lines; x >= position_y; x--){
+
+        //swap downwards by changing what our pointers point to.
+        // we don't have to free since nothing was created.
+        char * p2 = inst->buffer[x];
+        inst->buffer[x] = prev;
+        prev = p2;
+
+    }
+
+
+
+    for(int i = 0; i < inst->lines + 1; i++){
+        fprintf(stderr,"-x%u[%u: %s]\n",inst->lines,i,inst->buffer[i]);
+    }
+
+    //free(inst->buffer[inst->lines]);
+
+
+
+    // inc and then try realloc
+    char ** newBuffer = realloc(inst->buffer, sizeof(char*) * inst->lines);
+
+    if(newBuffer){
+        inst->buffer = newBuffer;
+    }else{
+        // umm... awkward
+        exit(1);
+    }
+        
+    return len1;
+}
+
+
+
+// this is a very slow impl. We need to use a different data structure (not a list either) at some point, like maybe a 'line' struct with a pos?
+void insert_newline(mlyFile * inst,size_t position_x,size_t position_y){
+
+    size_t sl = strlen(inst->buffer[position_y]);
+
+    if(position_x > sl){
+        position_x = sl; // since we don't wanna fill to whitespace there (i assume)
+    }
+
+    size_t len1 = sl - position_x;
+    char * fragment = malloc(sizeof(char) * (len1 + 1));
+    fragment[len1] = '\0';
+    strncpy(fragment, inst->buffer[position_y] + position_x, len1);
+
+    char  * newLine1 = malloc(sizeof(char) * (position_x + 1));
+    newLine1[position_x] = '\0';
+
+    strncpy(newLine1, inst->buffer[position_y],position_x);
+    free(inst->buffer[position_y]);
+    inst->buffer[position_y] = newLine1;
+
+    inst->lines++;
+
+    // inc and then try realloc
+    char ** newBuffer = realloc(inst->buffer, sizeof(char*) * inst->lines);
+    //newBuffer[inst->lines] = '\0';
+
+    if(newBuffer){
+        inst->buffer = newBuffer;
+    }else{
+        // umm... awkward
+        exit(1);
+    }
+
+    char * prev = inst->buffer[position_y + 1];
+
+
+    // should do nothing if already at edge.
+    for(int i = position_y + 1; i < inst->lines - 1; i++){
+        //swap downwards by changing what our pointers point to.
+        // we don't have to free since nothing was created.
+        char * p2 = inst->buffer[i + 1];
+        inst->buffer[i + 1] = prev;
+        prev = p2;
+    }
+
+
+
+    inst->buffer[position_y + 1] = fragment;
+
+
+}
+
+// turns out getline does NOT free itself, TODO!
+long countLines(const char * path){
+    FILE* file = fopen(path, "rw");
+
+    if(!file){
+        printf("%s\n","ERROR reading file!");
+        return -1;
+    }
+
+    char* line; size_t size;
+
+    size_t ln = 0; ssize_t r;
+
+    while((r = getline(&line, &size, file)) != -1){
+        ln++;
+    }
+
+    free(line);
+
+    fclose(file);
+
+    return ln;
+}
+
+mlyFile * readFile(const char * path){
+
+    // wasteful
+    int sz = countLines(path);
+
+    FILE* file = fopen(path, "rw");
+
+    if(!file || sz == -1){
+        printf("%s\n","ERROR reading file!");
+        return NULL;
+    }
+
+    char* line; size_t size;
+
+    size_t ln = 0; ssize_t r;
+
+    char ** lines = malloc(sz * sizeof(char *));
+
+
+    while((r = getline(&line, &size, file)) != -1){
+
+        lines[ln] = malloc((r) * sizeof(char));
+
+        memcpy(lines[ln], line, r);
+        lines[ln][r - 1] = '\0';
+
+        ln++;
+    }
+
+    free(line);
+
+
+    fclose(file);
+
+
+    mlyFile * inst = malloc(sizeof(mlyFile));
+    inst->lintMode = C; inst->savePath = path; inst->buffer = lines; inst->lines = ln; inst->offsetY = 0; inst->offsetX = 0;
+
+    return inst;
+}
+
+// TODO: needs to be freed appropriately.
+char * append_char(char * line,char insertion,size_t pos){
+
+    int s = 0;
+
+    if(line == NULL) {line = ""; s = 1;}
+
+    size_t len = strlen(line);
+
+    char * newStr = malloc(sizeof(char) * (max(len,pos) + 2));
+    newStr[max(len,pos) + 1] = '\0';
+
+    size_t end = min(pos, len);
+
+    strncpy(newStr, line ,end);
+    if(pos<=len){
+    newStr[end] = insertion;
+    }
+
+    strncpy(newStr + end + 1, line + end, len - end ); // i love how c lets me offset like this!
+
+    if(pos > len){
+        for(size_t i = 1; i < pos - len -1; i++){
+            newStr[len + i] = ' '; // auto-fill with whitespace
+        }
+        newStr[pos] = insertion;
+
+    }
+
+    // officially leak free!!!!
+    if(!s){
+        free(line); // contingent on line actually being malloc'ed.
+    }
+
+    return newStr;
+}
+
+char spinstate_base = '/';
+
+// 0 = vim nav
+// 1 = line edit
+int navmode = 0;
+
+
+int cmd_pos = 0;
+char * cmdline;
+
+// LOAD DEV CONFIG 1 searches for profile_dev.mly in ./config.
+// Otherwise, search ~/.config/.mly/user.conf
+#define LOAD_DEV_CONFIG 1
+
+int main(int argc, char ** argv, char * env[]){
+
+    mlyFile * mainFile;
+
+
+    if(argc >= 2){
+        mainFile = readFile(argv[1]);
+    }else{
+        printf("%s\n", "no file provided, loading default...");
+        mainFile = readFile("./test");
+    }
+
+
+    if(mainFile == NULL){
+        printf("%s\n","mly could not read this file. Do you have permissions, and does it exist?");
+        return -1;
+    }
+
+    //test[0] = "asdf";
+    //test[1] = "ghjk";
+    //test[2] = "lzxc";
+    //test[3] = "";
+
+    cmdline = calloc(1, sizeof(char));
+
+
+    WINDOW * window = initscr();
+    //nodelay(window, TRUE);
+    //timeout(1);
+
+
+    start_color();
+    keypad(window, TRUE);
+    noecho();
+    //nocbreak(); // breaks keypad
+    raw();
+    curs_set(1);
+    setlocale(LC_ALL, "");
+
+    init_pair(1, COLOR_BLUE,COLOR_BLACK);
+    init_pair(2, COLOR_WHITE,COLOR_RED);
+    init_pair(3, COLOR_MAGENTA,COLOR_BLACK);
+
+
+
+
+        wclear(window);
+
+
+    while (true) {
+
+        int mx = getmaxx(window);
+        int my = getmaxy(window);
+
+        spinstate_base = spinner(spinstate_base);
+        box(window, 0, 0);
+        mvprintw(0, 1, "%c mly v%s",spinstate_base,ver);
+
+
+        int fnamesize = strlen(mainFile->savePath);
+        char flag = ' ';
+        if(mainFile->fflags & FILE_CHANGES_UNSAVED){
+            flag = '*';
+        }
+
+        mvprintw(0, mx/2 - fnamesize - 12, "[%cFile: %s]",flag,mainFile->savePath);
+
+        wattron(window, COLOR_PAIR(1));
+        mvprintw(my-1, 16, "%s", cmdline);
+        wattroff(window, COLOR_PAIR(1));
+
+        if(cy >= my - 2){
+            mainFile->offsetY = cy - (my - 3);
+            mvprintw(my-1, mx - 11, "OFFSET:%lu",mainFile->offsetY);
+        }else{
+            mainFile->offsetY = 0;
+        }
+
+        if(cx >= mx - 10){
+            mainFile->offsetX = cx - (mx - 11);
+            mvprintw(my-1, mx - 22, "OFFSET:%lu",mainFile->offsetX);
+        }else{
+            mainFile->offsetX = 0;
+        }
+
+
+        // text buffer
+        
+        for (int ln = 1; ln < my - 1; ln++) {
+
+            char * ref;
+
+            if(ln + mainFile->offsetY-1 < mainFile->lines){
+                ref = mainFile->buffer[ln + mainFile->offsetY -1];
+            }else{
+                ref = "";
+            }
+
+            switch (ref[0]) {
+                case '#':
+                    wattron(window, COLOR_PAIR(1));
+                break;
+                case '/':
+                    wattron(window, COLOR_PAIR(3));
+                    break;
+            }
+            
+            mvprintw(ln, 1, "%lu",ln + mainFile->offsetY);
+            size_t szt = strlen(ref);
+
+            if(szt > mx - 11){
+                wattron(window, COLOR_PAIR(3));
+                mvaddstr(ln,mx - 5,"\u00AB");
+                wattroff(window, COLOR_PAIR(3));
+            }
+
+            for(int i = 5; i < mx - 5; i++){
+                size_t loc = i-5 + mainFile->offsetX;
+                if(loc < szt){
+                    mvaddch(ln, i, ref[loc]);
+                }
+            }
+            //mvprintw(ln, 5, "%s",ref);
+
+            switch (ref[0]) {
+                case '#':
+                    wattroff(window, COLOR_PAIR(1));
+                break;
+                case '/':
+                    wattroff(window, COLOR_PAIR(3));
+                    break;
+            }
+
+        }
+        
+  
+        //mvaddch(cy + 1, cx + 4, 'x');
+        
+
+        char * fmt;
+        switch (navmode) {
+            case 0:
+            if(strlen(cmdline) > 0){
+            fmt = "EDITOR (cmd:)";
+            }else{
+            fmt = "EDITOR";
+            }
+            break;
+            case 1:
+            if(mainFile->fflags & FILE_CHANGES_UNSAVED){
+            fmt = "(UNSAVED) CMD:";
+            }else{
+                fmt = "CMD:";
+            }
+            break;
+        }
+
+        mvprintw(my - 1, 2, "%s",fmt);
+
+        int input;
+
+        if(navmode == 0){
+            input = mvgetch(cy + 1 - mainFile->offsetY,cx + 5 - mainFile->offsetX);
+        }else{
+            input = mvgetch(my - 1,cmd_pos +16);
+        }
+
+ //       while((input = mvgetch(cy + 1,cx + 3)) != ERR){
+    if(navmode == 0){
+
+     
+
+        switch(input){
+
+        case CTRL_S:
+            saveFile(mainFile);
+            
+            
+        break;
+
+        case KEY_UP:
+            if(cy > 0){
+            cy--;
+            }
+        break;
+
+        case KEY_DOWN:
+            if(cy < mainFile->lines-1){
+                cy++;
+            }
+        break;
+        case KEY_RIGHT:
+        if(cx < mx -1){
+            cx++;
+        }
+        break;
+
+        case KEY_LEFT:
+            if(cx > 0){
+                cx--;
+            }
+            break;
+
+        case KEY_HOME:
+            cx = 0;
+        break;
+
+        case KEY_END:
+            cx = strlen(mainFile->buffer[cy]);
+        break;
+        
+        case KEY_ENTER: // doesn't do anything? Only \n works.
+            //TODO: REALLOACTION. UGHHHH...
+            return -1;
+            break;
+
+        case KEY_DC:
+            if(strlen(mainFile->buffer[cy]) == 0){
+                if(cy == 0 && mainFile->lines > 1){
+                    remove_newline(mainFile, cx, cy+1);
+                }else{
+                    remove_newline(mainFile, cx, cy);
+                }
+
+                if(cy == mainFile->lines){
+                    cy--;
+                }
+                break;
+            }
+            mainFile->buffer[cy] = rm_char(mainFile->buffer[cy], input, cx + 1);
+            mainFile->fflags |= FILE_CHANGES_UNSAVED;
+            break;
+
+        case KEY_BACKSPACE:
+            if(cx <= 0){
+                cx = remove_newline(mainFile, cx, cy);
+                if(cy > 0 ){
+                    cy--;
+                }
+                break;
+            }
+            mainFile->buffer[cy] = rm_char(mainFile->buffer[cy], input, cx);
+            mainFile->fflags |= FILE_CHANGES_UNSAVED;
+            cx--;
+            break;
+
+        case '\n':
+            //same as KEY_ENTER
+            insert_newline(mainFile, cx, cy);
+            cy++;
+            mainFile->fflags |= FILE_CHANGES_UNSAVED;
+        break;
+        
+        // CTRL-X = 24
+        case CTRL_X:
+            navmode=1;
+        break;
+        
+
+        default:
+            if(isascii(input)){
+                mainFile->buffer[cy] = append_char(mainFile->buffer[cy], input, cx);
+                mainFile->fflags |= FILE_CHANGES_UNSAVED;
+                cx++;
+            }
+            break;
+
+        
+        
+        }
+    } else if (navmode == 1){
+
+
+        switch (input) {
+
+        
+        case ENTER_OR_CTRL_J:
+            
+            if(cmdparse(cmdline,env) == -1){
+                wattron(window, COLOR_PAIR(2));
+                mvprintw(my-1, 16, "Cmd: \"%s\" returned error: %u", cmdline,-1);
+                wattroff(window, COLOR_PAIR(2));
+            }
+            cmd_pos = 0;
+
+                // how very secure /s.
+                // WILL break things later.
+                free(cmdline);
+
+            cmdline = NULL;
+        break;
+
+
+        case KEY_HOME:
+            cmd_pos = 0;
+        break;
+
+        case KEY_END:
+            cmd_pos = strlen(cmdline);
+        break;
+        
+
+        case KEY_RIGHT:
+        if(cmd_pos){
+            cmd_pos++;
+        }
+        break;
+
+        case KEY_LEFT:
+            if(cmd_pos > 0){
+                cmd_pos--;
+            }
+            break;
+
+        case CTRL_X:
+            navmode=0;
+        break;
+
+        case KEY_DC:
+            cmdline = rm_char(cmdline, input, cmd_pos + 1);
+            break;
+
+        case KEY_BACKSPACE:
+            if(cmd_pos <= 0){
+                break;
+            }
+            cmdline = rm_char(cmdline, input, cmd_pos);
+            cmd_pos--;
+            break;
+
+            default:
+            if(isascii(input)){ // < mx honestly does NOTHING.
+                cmdline = append_char(cmdline, input, cmd_pos);
+                cmd_pos++;
+            }
+            break;
+        }
+
+
+    }
+
+        wrefresh(window);
+        //werase(window);
+        wclear(window);
+
+        if(should_quit){
+            endwin();
+            deallocateFile(mainFile);
+            printf("Thank you for using %s\n",PROGRAM_NAME);
+            return 0;
+        }
+    
+    }
+}

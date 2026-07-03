@@ -1,0 +1,9 @@
+# ugly scancode tester that breaks my tty
+/tests
+
+/build
+
+# my early debug files
+err.log
+test
+testfile
