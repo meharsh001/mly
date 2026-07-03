@@ -82,7 +82,7 @@ typedef struct{
 int should_quit = 0;
 
 // always adds 3 to cx as offset. cy is +1
-unsigned int cx = 0,cy = 0;
+ssize_t cx = 0,cy = 0;
 
 char spinner(char state){
     switch (state) {
@@ -513,14 +513,14 @@ int main(int argc, char ** argv, char * env[]){
 
         if(cy >= my - 2){
             mainFile->offsetY = cy - (my - 3);
-            mvprintw(my-1, mx - 11, "OFFSET:%lu",mainFile->offsetY);
+            mvprintw(my-1, mx - 12, "^OFFSET:%lu",mainFile->offsetY);
         }else{
             mainFile->offsetY = 0;
         }
 
         if(cx >= mx - 10){
             mainFile->offsetX = cx - (mx - 11);
-            mvprintw(my-1, mx - 22, "OFFSET:%lu",mainFile->offsetX);
+            mvprintw(my-1, mx - 24, ">OFFSET:%lu",mainFile->offsetX);
         }else{
             mainFile->offsetX = 0;
         }
@@ -697,7 +697,18 @@ int main(int argc, char ** argv, char * env[]){
         case CTRL_X:
             navmode=1;
         break;
+
+        case KEY_NPAGE:
+            if(cy + my -2  < mainFile->lines){
+                cy += my - 2;
+            }else{
+                cy = mainFile->lines -1;
+            }
+        break;
         
+        case KEY_PPAGE:
+            cy = max(cy - my - 2,0);
+        break;
 
         default:
             if(isascii(input)){
