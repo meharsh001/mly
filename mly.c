@@ -448,6 +448,8 @@ int8_t cmdparse(char * command,char * env[],mlyFile * inst,mly_result_t * res){
                 // otherwise we conflict with the C family
                 if(strncmp(command + 5, "c", 1) == 0){
                     inst->lintMode = C;
+                    free(tmp);
+                    return 0;
                 }
                 
                 if(strncmp(command + 5, "cs", 2) == 0 || strncmp(command + 5, "c#", 2) == 0){//todo: csharp as an alias
@@ -473,9 +475,11 @@ int8_t cmdparse(char * command,char * env[],mlyFile * inst,mly_result_t * res){
                 }else if(strncmp(command + 5, "rust", 4) == 0){
                     inst->lintMode = RS;
                 }else{
+                    free(tmp);
                     res->message = "NO_LINTER_FOUND";
                     return -1;
                 }
+                free(tmp);
                 return 0;
             }
         break;
