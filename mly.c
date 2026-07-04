@@ -43,13 +43,6 @@
 //ENTER/CTRL-J
 #define ENTER_OR_CTRL_J 10
 
-typedef struct{
-
-    void * next;
-    void * entry;
-
-}Node;
-
 typedef enum LintMode{
 
     C,
@@ -449,6 +442,42 @@ int8_t cmdparse(char * command,char * env[],mlyFile * inst,mly_result_t * res){
                 return -2;
             }
 
+            if(strncmp("lint", args, 4) == 0){ // todo: determine from extension on read.
+                // some of these can have overruns, todo: fix
+
+                // otherwise we conflict with the C family
+                if(strncmp(command + 5, "c", 1) == 0){
+                    inst->lintMode = C;
+                }
+                
+                if(strncmp(command + 5, "cs", 2) == 0 || strncmp(command + 5, "c#", 2) == 0){//todo: csharp as an alias
+                    inst->lintMode = CS;
+                }else if(strncmp(command + 5, "md", 2) == 0){ //todo: alias markdown
+                    inst->lintMode = MD;
+                }else if(strncmp(command + 5, "js", 2) == 0){
+                    inst->lintMode = JS;
+                }else if(strncmp(command + 5, "rs", 2) == 0){
+                    inst->lintMode = RS;
+                }else if(strncmp(command + 5, "py", 2) == 0){
+                    inst->lintMode = PYTHON;
+                }else if(strncmp(command + 5, "cxx", 3) == 0 || strncmp(command + 5, "cpp", 3) == 0 || strncmp(command + 5, "c++", 3) == 0){
+                    inst->lintMode = CXX;
+                }else if(strncmp(command + 5, "lua", 3) == 0){
+                    inst->lintMode = LUA;
+                }else if(strncmp(command + 5, "asm", 3) == 0){
+                    inst->lintMode = ASSEMBLY_COMMON;
+                }else if(strncmp(command + 5, "esm", 3) == 0){
+                    inst->lintMode = ASSEMBLY_EM8196;
+                }else if(strncmp(command + 5, "java", 4) == 0){
+                    inst->lintMode = JAVA;
+                }else if(strncmp(command + 5, "rust", 4) == 0){
+                    inst->lintMode = RS;
+                }else{
+                    res->message = "NO_LINTER_FOUND";
+                    return -1;
+                }
+                return 0;
+            }
         break;
 
     }
