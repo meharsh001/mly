@@ -475,6 +475,7 @@ int8_t cmdparse(char * command,char * env[],mlyFile * inst,mly_result_t * res){
 
         case 7:
             if(strncmp("setpath", args, 7) == 0){
+                free(inst->savePath);
                 inst->savePath = malloc(sizeof(char) * (cl + 1));
                 strncpy(inst->savePath, command + 8,cl - 7);
                 free(tmp);
@@ -605,9 +606,11 @@ int main(int argc, char ** argv, char * env[]){
         if(argc >=2){
             // we really need true empty buffers
             mainFile = readFile("/dev/null");
+            free(mainFile->savePath);
             mainFile->savePath = argv[1];
         }else{
             mainFile = readFile("/dev/null");
+            free(mainFile->savePath);
             mainFile->savePath = "./emptyfile";
         }
     }
