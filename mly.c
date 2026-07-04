@@ -78,7 +78,7 @@ typedef struct{
 
 } mlyFile;
 
-#define ver "0.0.2"
+#define ver "0.0.3"
 
 int should_quit = 0;
 
@@ -378,7 +378,7 @@ typedef struct{
     int8_t lastCode;
 }mly_result_t;
 
-
+mmask_t mouse_ev = 0; mmask_t m_result;
 
 int8_t cmdparse(char * command,char * env[],mlyFile * inst,mly_result_t * res){
 
@@ -482,14 +482,20 @@ int8_t cmdparse(char * command,char * env[],mlyFile * inst,mly_result_t * res){
                 return 0;
             }
         break;
-
+        
+        case 5:
+            if(strncmp("mouse", args, 5) == 0){
+                mouse_ev = (mouse_ev == BUTTON1_CLICKED ? 0: BUTTON1_CLICKED);
+                free(tmp);
+                return 0;
+            }
+        break;
     }
     
     free(tmp);
     
     res->message = "CMD_NOT_DEFINED";
     return -1;
-    
 
 }
 
@@ -581,10 +587,7 @@ int paste_read(WINDOW * win, mlyFile * inst,size_t * pos_x, size_t * pos_y){
 
 char spinstate_base = '/';
 
-// 0 = vim nav
-// 1 = line edit
 int navmode = 0;
-
 
 int cmd_pos = 0;
 char * cmdline;
@@ -613,11 +616,9 @@ int main(int argc, const char ** argv, char * env[]){
         return -1;
     }
 
-    printf("%s","\x1b[?2004h");
-
+    printf("%s","\x1b[?2004h"); // enable bracketed paste
 
     cmdline = calloc(1, sizeof(char));
-
 
     WINDOW * window = initscr();
     //nodelay(window, TRUE);
@@ -664,7 +665,8 @@ int main(int argc, const char ** argv, char * env[]){
         if(mainFile->fflags & FILE_CHANGES_UNSAVED){
             flag = "*";
         }
-
+        
+        mousemask(mouse_ev, &m_result);
         mvprintw(0, mx/2 - fnamesize - 12, "[%sFile: %s]",flag,mainFile->savePath);
         mvprintw(0, mx - 16, "[Line:%lu/%lu]",cy,mainFile->lines);
 
@@ -749,17 +751,18 @@ int main(int argc, const char ** argv, char * env[]){
 
         }
         
-  
-        //mvaddch(cy + 1, cx + 4, 'x');
-        
-
         char * fmt = "";
         switch (navmode) {
             case 0:
             if(strlen(cmdline) > 0){
             fmt = "EDITOR (cmd:)";
-            }else{
+            }else {
             fmt = "EDITOR";
+            }
+            if (mouse_ev == BUTTON1_CLICKED && strlen(cmdline) > 0){
+                fmt = "MOUSED (cmd:)";
+            }else if (mouse_ev == BUTTON1_CLICKED) {
+                fmt = "MOUSED CURSOR";
             }
             break;
             case 1:
@@ -781,8 +784,9 @@ int main(int argc, const char ** argv, char * env[]){
             input = mvgetch(my - 1,cmd_pos +16);
         }
 
- //       while((input = mvgetch(cy + 1,cx + 3)) != ERR){
     if(navmode == 0){
+
+        MEVENT ev;
 
         size_t ppage_verify = max( cy -  my - 2, 0);
 
@@ -834,11 +838,17 @@ int main(int argc, const char ** argv, char * env[]){
         case KEY_END:
             cx = strlen(mainFile->buffer[cy]);
         break;
+
+        case KEY_MOUSE:
+            getmouse(&ev);
+            if(ev.bstate == BUTTON1_CLICKED){ // remember, we use an offset cursor already, so we need to subtract ON TOP of use the offset to make this operation screen-relative.
+                cx = ev.x + mainFile->offsetX - 5;
+                cy = ev.y + mainFile->offsetY - 1;
+            }
+        break;
         
         case KEY_ENTER: // doesn't do anything? Only \n works.
-            //TODO: REALLOACTION. UGHHHH...
-            return -1;
-            break;
+        break;
 
         case KEY_DC:
             if(strlen(mainFile->buffer[cy]) == 0){
@@ -910,15 +920,11 @@ int main(int argc, const char ** argv, char * env[]){
                 cx++;
             }
             break;
-
-        
-        
         }
     } else if (navmode == 1){
 
         switch (input) {
 
-        
         case ENTER_OR_CTRL_J:
             
             cmd_result.lastCode = cmdparse(cmdline,env,mainFile,&cmd_result);
@@ -935,7 +941,6 @@ int main(int argc, const char ** argv, char * env[]){
 
             cmdline = calloc(1, sizeof(char));
         break;
-
 
         case KEY_HOME:
             cmd_pos = 0;
@@ -982,14 +987,9 @@ int main(int argc, const char ** argv, char * env[]){
             break;
         }
 
-
     }
 
         wrefresh(window);
-        //werase(window);
         wclear(window);
-
-
-    
     }
 }
