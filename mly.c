@@ -369,11 +369,11 @@ mlyFile * readFile(const char * path){
 
 typedef struct{
     unsigned long fileReference;
-    uint8_t returnCode;
+    bool reallocated;
     char * message;
 }mly_result_t;
 
-unsigned long cmdparse(char * command,char * env[],mlyFile * inst){
+signed int cmdparse(char * command,char * env[],mlyFile * inst,mly_result_t * res){
 
     if(!command) return -1;
 
@@ -413,7 +413,10 @@ unsigned long cmdparse(char * command,char * env[],mlyFile * inst){
                 new = readFile(path);
                 if(new){
                     inst = new;
-                    return (unsigned long)inst;
+                    //return (unsigned long)inst;
+                    res->fileReference = (unsigned long)inst;
+                    res->reallocated = true;
+                    return 0;
                 }else{
                     return -1;
                 }
@@ -776,19 +779,23 @@ int main(int argc, const char ** argv, char * env[]){
     } else if (navmode == 1){
 
         long parse;
+        mly_result_t cmd_result = {};
+
         switch (input) {
 
         
         case ENTER_OR_CTRL_J:
             
-            parse = cmdparse(cmdline,env,mainFile);
+            parse = cmdparse(cmdline,env,mainFile,&cmd_result);
 
             if(parse == -1){
                 wattron(window, COLOR_PAIR(2));
                 mvprintw(my-1, 16, "Cmd: \"%s\" returned error: %u", cmdline,-1);
                 wattroff(window, COLOR_PAIR(2));
-            }else if (parse > 0){
-                mainFile = (mlyFile*)parse;
+            }
+            if (cmd_result.reallocated){
+                mainFile = (mlyFile*)cmd_result.fileReference;
+                navmode = 0;
             }
             cmd_pos = 0;
 
