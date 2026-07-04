@@ -1,3 +1,5 @@
+.ONESHELL:
+
 all:
 	mkdir -p ./build/bin/
 	gcc mly.c -g -lncursesw -fsanitize=address -o ./build/bin/mly && ./build/bin/mly 2> err.log
@@ -13,4 +15,7 @@ release:
 	ls -lh ./build/bin/
 
 install:
-	sudo cp ./build/bin/mly /usr/bin/mly
+	if [ -z "$$DESTDIR" ]; then echo "installing to default location..."; sudo cp ./build/bin/mly /usr/bin/mly ; exit; fi;
+
+	echo "installing to $$DESTDIR/bin/mly"
+	sudo cp ./build/bin/mly $$DESTDIR/bin/mly

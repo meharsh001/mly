@@ -126,9 +126,6 @@ int saveFile(mlyFile * inst){
 
     FILE * write2 = fopen(inst->savePath, "a");
 
-
-
-
     for(size_t i = 0; i < inst->lines; i++){
         // incompetent.
         fprintf(write2, "%s%s",inst->buffer[i],i+1 == inst->lines ? "" : "\n");
@@ -212,7 +209,6 @@ int remove_newline(mlyFile * inst,size_t position_x,size_t position_y){
         prev = p2;
 
     }
-
 
     // inc and then try realloc
     char ** newBuffer = realloc(inst->buffer, sizeof(char*) * inst->lines);
@@ -356,7 +352,6 @@ mlyFile * readFile(const char * path){
 
     free(line);
 
-
     fclose(file);
 
     size_t plen = strlen(path);
@@ -366,9 +361,6 @@ mlyFile * readFile(const char * path){
 
     return inst;
 }
-
-//TODO: error codes
-// could make up a mly_result_t object
 
 typedef struct{
     unsigned long fileReference;
@@ -393,7 +385,6 @@ int8_t cmdparse(char * command,char * env[],mlyFile * inst,mly_result_t * res){
     strncpy(tmp, command, cl);
 
     char * args = strtok(tmp, " ");
-
 
     switch(strlen(args)){
         case 4:
@@ -485,6 +476,15 @@ int8_t cmdparse(char * command,char * env[],mlyFile * inst,mly_result_t * res){
         case 5:
             if(strncmp("mouse", args, 5) == 0){
                 mouse_ev = (mouse_ev == BUTTON1_CLICKED ? 0: BUTTON1_CLICKED);
+                free(tmp);
+                return 0;
+            }
+        break;
+
+        case 7:
+            if(strncmp("setpath", args, 7) == 0){
+                inst->savePath = malloc(sizeof(char) * (cl + 1));
+                strncpy(inst->savePath, command + 8,cl - 7);
                 free(tmp);
                 return 0;
             }
@@ -596,7 +596,7 @@ char * cmdline;
 #define LOAD_DEV_CONFIG 1
 
 // literally crashes without char * env[]. WHY?!?
-int main(int argc, const char ** argv, char * env[]){
+int main(int argc, char ** argv, char * env[]){
 
     mlyFile * mainFile = {}; // initialized in stack purely so I can get zero pedantic warnings
     mly_result_t cmd_result = {0,false,"",0};
@@ -610,8 +610,14 @@ int main(int argc, const char ** argv, char * env[]){
     }
 
     if(mainFile == NULL){
-        printf("%s\n","mly could not read this file. Do you have permissions, and does it exist?");
-        return -1;
+        if(argc >=2){
+            // we really need true empty buffers
+            mainFile = readFile("/dev/null");
+            mainFile->savePath = argv[1];
+        }else{
+            mainFile = readFile("/dev/null");
+            mainFile->savePath = "./emptyfile";
+        }
     }
 
     printf("%s","\x1b[?2004h"); // enable bracketed paste
