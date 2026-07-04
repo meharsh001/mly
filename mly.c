@@ -609,7 +609,6 @@ int main(int argc, const char ** argv, char * env[]){
         mainFile = readFile("./test");
     }
 
-
     if(mainFile == NULL){
         printf("%s\n","mly could not read this file. Do you have permissions, and does it exist?");
         return -1;
@@ -842,7 +841,7 @@ int main(int argc, const char ** argv, char * env[]){
         case KEY_MOUSE:
             getmouse(&ev);
             if(ev.bstate == BUTTON1_CLICKED){ // remember, we use an offset cursor already, so we need to subtract ON TOP of use the offset to make this operation screen-relative.
-                cx = (ev.x + mainFile->offsetX -5 > ev.x + mainFile->offsetX ? 0 : ev.x + mainFile->offsetX - 5); // prevent underflow
+                cx = (ev.x + mainFile->offsetX -5 > ev.x + mainFile->offsetX ? 5 : ev.x + mainFile->offsetX - 5); // prevent underflow
                 cy = (ev.y + mainFile->offsetY -1 > ev.y + mainFile->offsetY ? 0 : ev.y + mainFile->offsetY - 1);
             }
         break;
