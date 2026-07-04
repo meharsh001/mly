@@ -5,7 +5,7 @@ This is my opinionated, weird, and work-in-progress text editor that sits at ~1K
 > Fun fact: this README was written using .mly!
 
 It sits at a whopping 23K in size and can do the following:
-- Command execution (IF LET_ME_SHOOT_MY_OWN_FOOT == 1)
+- Command execution (if `LET_ME_SHOOT_MY_OWN_FOOT == 1`)
 - reading a new file without leaving the app via `read [file]`
 - saving of files using regular shortcuts (ctrl-s)
 - navigation and editing using the home/del/end/pgup/pgdown keys.
@@ -21,5 +21,8 @@ To compile and run the dev version, use regular `make`
 
 # Installation
 
-The binary in `./build/bin/mly` will be copied to `/usr/mly`.
+The binary in `./build/bin/mly` will be copied to `/usr/mly` when using `make install`.
 
+# Development Notes
+
+While `mly` is stable for the most part, there may be some bugs here and there. I haven't personally had any real issues yet, though.

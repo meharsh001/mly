@@ -16,6 +16,8 @@
 // prevents gcc warnings-as-errors from being a problem.
 #define PARAMETER_AWAITING_IMPL(param) (void)(param)
 
+#define TAB_SPACES 4
+
 // compile with the 'exec' command and extra posix stuff. Very stupid.
 #define LET_ME_SHOOT_MY_OWN_FOOT 1
 
@@ -31,6 +33,7 @@
 #define CTRL_G 7
 #define CTRL_F 6
 #define CTRL_X 24
+#define TERM_TAB 9
 // CTRL-arrow navigation (words)
 #define WORD_LEFT 42
 #define WORD_RIGHT 57
@@ -807,6 +810,14 @@ int main(int argc, const char ** argv, char * env[]){
         
         case KEY_PPAGE:
             cy = ppage_verify;
+        break;
+
+        case TERM_TAB:
+            for(int i = 0; i < TAB_SPACES; i++){
+                mainFile->buffer[cy] = append_char(mainFile->buffer[cy], ' ', cx);
+                mainFile->fflags |= FILE_CHANGES_UNSAVED;
+                cx++;
+            }
         break;
 
         default:
