@@ -565,7 +565,7 @@ int paste_read(WINDOW * win, mlyFile * inst,size_t * pos_x, size_t * pos_y){
             GETCH_SEQUENTIAL_CODE('[','2','0','1');
             break;
         }
-        
+
         if(scan != '\n'){
             inst->buffer[*pos_y] = append_char(inst->buffer[*pos_y],scan,*pos_x);
             (*pos_x)++; // change what's at the LOCATION of pos_x, not the pointer itself.
@@ -575,6 +575,8 @@ int paste_read(WINDOW * win, mlyFile * inst,size_t * pos_x, size_t * pos_y){
             (*pos_x) = 0;
         }
     }
+
+    return 0;
 }
 
 char spinstate_base = '/';
@@ -636,10 +638,7 @@ int main(int argc, const char ** argv, char * env[]){
     init_color(32, 500, 500,500);
     init_pair(4, 32,COLOR_BLACK);
 
-
-
-
-        wclear(window);
+    wclear(window);
 
 
     while (true) {
@@ -794,16 +793,15 @@ int main(int argc, const char ** argv, char * env[]){
 
         switch(input){
 
-        case '\e':
+        case '\x1b':
             if(GETCH_SEQUENTIAL_CODE('[', '2', '0', '0')){
                 paste_read(window, mainFile, &cx, &cy);
+                mainFile->fflags |= FILE_CHANGES_UNSAVED;
             }
         break;
 
         case CTRL_S:
             saveFile(mainFile);
-            
-            
         break;
 
         case KEY_UP:
