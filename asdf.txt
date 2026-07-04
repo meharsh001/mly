@@ -1,0 +1,23 @@
+commit b5b120f89ac84eaa47842fa321244bbf121708a3
+Author: Emily <emmowo@noreply.codeberg.org>
+Date:   Sat Jul 4 04:44:34 2026 +1000
+
+    address sanitizer has driven me insane (ghouls exorcised)
+
+commit 155b3c0f91b77e9a9b5c5a1d78dffb751d9b4876
+Author: Emily <emmowo@noreply.codeberg.org>
+Date:   Sat Jul 4 04:36:26 2026 +1000
+
+    you can open other files! In other news, the default behaviour breaks WITHOUT asan
+
+commit 2aaa05c7dd0bff5837045defb7844e0bb76bba34
+Author: Emily <emmowo@noreply.codeberg.org>
+Date:   Sat Jul 4 01:24:02 2026 +1000
+
+    page navigation
+
+commit eeda99f2d71b08f3fb34510810b3a97d9f79c57c
+Author: Emily <emmowo@noreply.codeberg.org>
+Date:   Sat Jul 4 01:14:01 2026 +1000
+
+    initial mly src

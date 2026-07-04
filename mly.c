@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <sched.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +14,7 @@
 #define PROGRAM_NAME ".mly!"
 
 // compile with the 'exec' command and extra posix stuff. Very stupid.
-#define LET_ME_SHOOT_MY_OWN_FOOT 0
+#define LET_ME_SHOOT_MY_OWN_FOOT 1
 
 #if LET_ME_SHOOT_MY_OWN_FOOT
     #include <spawn.h>
@@ -365,6 +366,13 @@ mlyFile * readFile(const char * path){
 
 //TODO: error codes
 // could make up a mly_result_t object
+
+typedef struct{
+    unsigned long fileReference;
+    uint8_t returnCode;
+    char * message;
+}mly_result_t;
+
 unsigned long cmdparse(char * command,char * env[],mlyFile * inst){
 
     if(!command) return -1;
@@ -474,9 +482,6 @@ char * cmdline;
 // Otherwise, search ~/.config/.mly/user.conf
 #define LOAD_DEV_CONFIG 1
 
-//does this build randomly decide to behave non-deterministcally?
-#define IS_HAUNTED 0
-
 // literally crashes without char * env[]. WHY?!?
 int main(int argc, const char ** argv, char * env[]){
 
@@ -486,12 +491,10 @@ int main(int argc, const char ** argv, char * env[]){
     if(argc >= 2){
         mainFile = readFile(argv[1]);
     }
-    #if !IS_HAUNTED
     else if (argc==1){
         printf("%s\n", "no file provided, loading default...");
         mainFile = readFile("./test");
     }
-    #endif
 
 
     if(mainFile == NULL){
