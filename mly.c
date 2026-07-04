@@ -11,7 +11,7 @@
 #include <stdbool.h>
 #include <sys/types.h>
 
-#define PROGRAM_NAME ".mly!"
+#define PROGRAM_NAME ".mly"
 
 // prevents gcc warnings-as-errors from being a problem.
 #define PARAMETER_AWAITING_IMPL(param) (void)(param)
@@ -574,7 +574,7 @@ int main(int argc, const char ** argv, char * env[]){
         if(should_quit){
             endwin();
             deallocateFile(mainFile,true);
-            printf("Thank you for using %s\n",PROGRAM_NAME);
+            printf("Thank you for using %s!\n",PROGRAM_NAME); // may want to remove later.
             return 0;
         }
 
