@@ -44,7 +44,6 @@
 #define ENTER_OR_CTRL_J 10
 
 typedef enum LintMode{
-
     C,
     CXX,
     CS,
@@ -56,8 +55,6 @@ typedef enum LintMode{
     LUA,
     JAVA,
     JS
-
-
 }LintMode;
 
 // technically would need 'dirty' checking, but vscode doesn't even bother with that tbh.
@@ -70,19 +67,16 @@ typedef struct{
     char * savePath;
     char ** buffer;
     size_t lines;
-    //FILE * fd;
     int fflags; // file flags
     size_t offsetY;
     size_t offsetX;
 
 } mlyFile;
 
-#define ver "0.0.3"
+#define ver "0.0.4"
 
 int should_quit = 0;
 
-// always adds 3 to cx as offset. cy is +1
-// hopefully never can accidentally go negative? (todo: verify)
 size_t cx = 0,cy = 0;
 
 char spinner(char state){
@@ -280,9 +274,7 @@ void insert_newline(mlyFile * inst,size_t position_x,size_t position_y){
 
 }
 
-
-// turns out getline does NOT free itself.
-//also, `ssize_t` must be enforced. IT DOESN'T CRASH **SPECIFICALLY WITH ASAN ON**, but release can and will!
+//`ssize_t` must be enforced. IT DOESN'T CRASH **SPECIFICALLY WITH ASAN ON**, but release can and will!
 ssize_t countLines(const char * path){
     FILE* file = fopen(path, "r");
 
@@ -743,7 +735,6 @@ int main(int argc, char ** argv, char * env[]){
                     mvaddch(ln, i, ref[loc]);
                 }
             }
-            //mvprintw(ln, 5, "%s",ref);
 
             switch (ref[0]) {
                 case '#':
