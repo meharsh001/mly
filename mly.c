@@ -30,6 +30,7 @@
 
 #define CTRL_S 0b00010011
 #define CTRL_C 3
+#define CTRL_V 22
 #define CTRL_G 7
 #define CTRL_F 6
 #define CTRL_X 24
@@ -170,11 +171,6 @@ char * rm_char(char * line,size_t pos){
     return newStr;
 }
 
-// remove fragment after pos
-// reallocate line
-// inject line
-
-
 // returns where the 'fragment' begins OR cursor position if invalid state. Used so backspace behaves like other editors (goes to original end of prev line.)
 int remove_newline(mlyFile * inst,size_t position_x,size_t position_y){
 
@@ -232,6 +228,8 @@ int remove_newline(mlyFile * inst,size_t position_x,size_t position_y){
     return len1;
 }
 
+#define byte_get(val,pos) ((val >> (pos*8)) & 0xFF)
+
 
 
 // this is a very slow impl. We need to use a different data structure (not a list either) at some point, like maybe a 'line' struct with a pos?
@@ -286,6 +284,7 @@ void insert_newline(mlyFile * inst,size_t position_x,size_t position_y){
 
 
 }
+
 
 // turns out getline does NOT free itself.
 //also, `ssize_t` must be enforced. IT DOESN'T CRASH **SPECIFICALLY WITH ASAN ON**, but release can and will!
@@ -494,7 +493,6 @@ int8_t cmdparse(char * command,char * env[],mlyFile * inst,mly_result_t * res){
 
 }
 
-// TODO: needs to be freed appropriately.
 char * append_char(char * line,char insertion,size_t pos){
 
     int s = 0;
@@ -531,6 +529,54 @@ char * append_char(char * line,char insertion,size_t pos){
     return newStr;
 }
 
+int GETCH_SEQUENTIAL_CODE(char c1,char c2,char c3,char c4){ 
+    int input;
+    if ((input = getch()) == c1) {
+                if((input= getch()) == c2){
+                    if((input= getch())== c3){
+                        if((input= getch()) == c4){
+                            if((input= getch()) == '~'){
+                            return 1;
+                    }else{
+                        ungetch(input);
+                    }
+                }else{
+                    ungetch(input);
+                }             
+            }else{
+                ungetch(input);
+            }
+        }else{
+            ungetch(input);
+        }
+    }else{
+        ungetch(input);
+    }
+    return 0;
+}
+    
+// called when bracket paste is triggered
+int paste_read(WINDOW * win, mlyFile * inst,size_t * pos_x, size_t * pos_y){
+    int scan;
+
+    while(( scan = wgetch(win))){ // need to find the end character code in binary
+
+        if(scan == '\x1b'){
+            GETCH_SEQUENTIAL_CODE('[','2','0','1');
+            break;
+        }
+        
+        if(scan != '\n'){
+            inst->buffer[*pos_y] = append_char(inst->buffer[*pos_y],scan,*pos_x);
+            (*pos_x)++; // change what's at the LOCATION of pos_x, not the pointer itself.
+        }else{
+            insert_newline(inst, *pos_x, *pos_y);
+            (*pos_y)++; // can overrun (if writing to a file that is literally THAT massive);
+            (*pos_x) = 0;
+        }
+    }
+}
+
 char spinstate_base = '/';
 
 // 0 = vim nav
@@ -565,10 +611,8 @@ int main(int argc, const char ** argv, char * env[]){
         return -1;
     }
 
-    //test[0] = "asdf";
-    //test[1] = "ghjk";
-    //test[2] = "lzxc";
-    //test[3] = "";
+    printf("%s","\x1b[?2004h");
+
 
     cmdline = calloc(1, sizeof(char));
 
@@ -610,6 +654,8 @@ int main(int argc, const char ** argv, char * env[]){
         if(should_quit){
             endwin();
             deallocateFile(mainFile,true);
+            // disable print bracketing
+            printf("%s","\x1b[?2007h");
             printf("Thank you for using %s!\n",PROGRAM_NAME); // may want to remove later.
             return 0;
         }
@@ -747,6 +793,12 @@ int main(int argc, const char ** argv, char * env[]){
         }
 
         switch(input){
+
+        case '\e':
+            if(GETCH_SEQUENTIAL_CODE('[', '2', '0', '0')){
+                paste_read(window, mainFile, &cx, &cy);
+            }
+        break;
 
         case CTRL_S:
             saveFile(mainFile);
