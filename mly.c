@@ -1,4 +1,3 @@
-
 #include <locale.h>
 #include <ctype.h>
 #include <sched.h>
@@ -22,7 +21,7 @@
 #define LET_ME_SHOOT_MY_OWN_FOOT 1
 
 #if LET_ME_SHOOT_MY_OWN_FOOT
-    #include <spawn.h>
+#include <spawn.h>
 #endif
 
 #define max(a,b) (((a)>(b))?(a):(b))
@@ -706,14 +705,6 @@ int main(int argc, const char ** argv, char * env[]){
                 ref = "";
             }
 
-            switch (ref[0]) {
-                case '#':
-                    wattron(window, COLOR_PAIR(1));
-                break;
-                case '/':
-                    wattron(window, COLOR_PAIR(3));
-                    break;
-            }
             
             if(ln + mainFile->offsetY> mainFile->lines){
                 wattron(window, COLOR_PAIR(4)); // make lines that aren't actually in the buffer grey.
@@ -725,6 +716,15 @@ int main(int argc, const char ** argv, char * env[]){
                 wattroff(window, COLOR_PAIR(4));
             }
             size_t szt = strlen(ref);
+
+            switch (ref[0]) {
+                case '#':
+                    wattron(window, COLOR_PAIR(1));
+                break;
+                case '/':
+                    wattron(window, COLOR_PAIR(3));
+                    break;
+            }
 
             if(szt > mx - 11){
                 wattron(window, COLOR_PAIR(3));
@@ -842,8 +842,8 @@ int main(int argc, const char ** argv, char * env[]){
         case KEY_MOUSE:
             getmouse(&ev);
             if(ev.bstate == BUTTON1_CLICKED){ // remember, we use an offset cursor already, so we need to subtract ON TOP of use the offset to make this operation screen-relative.
-                cx = ev.x + mainFile->offsetX - 5;
-                cy = ev.y + mainFile->offsetY - 1;
+                cx = (ev.x + mainFile->offsetX -5 > ev.x + mainFile->offsetX ? 0 : ev.x + mainFile->offsetX - 5); // prevent underflow
+                cy = (ev.y + mainFile->offsetY -1 > ev.y + mainFile->offsetY ? 0 : ev.y + mainFile->offsetY - 1);
             }
         break;
         
