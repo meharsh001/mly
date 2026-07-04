@@ -1,3 +1,25 @@
 # .mly
 
-This is a text editor! It uhh... edits text...
+This is my opinionated, weird, and work-in-progress text editor that sits at ~1K lines of C at the time of writing. Currently it's kinda barebones, but gets the job done.
+
+> Fun fact: this README was written using .mly!
+
+It sits at a whopping 23K in size and can do the following:
+- Command execution (IF LET_ME_SHOOT_MY_OWN_FOOT == 1)
+- reading a new file without leaving the app via `read [file]`
+- saving of files using regular shortcuts (ctrl-s)
+- navigation and editing using the home/del/end/pgup/pgdown keys.
+- probably more but idk what to put here
+
+**Note:** mly is currently dependent on being on a POSIX system (Mac/BSD/Linux) with ncurses. This can be addressed by changing a couple tiny things, but I don't have a windows machine anyways.
+
+# Compilation
+
+This can be compiled (for actual use) in Make using `make release`.
+
+To compile and run the dev version, use regular `make`
+
+# Installation
+
+The binary in `./build/bin/mly` will be copied to `/usr/mly`.
+

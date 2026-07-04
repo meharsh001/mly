@@ -13,6 +13,9 @@
 
 #define PROGRAM_NAME ".mly!"
 
+// prevents gcc warnings-as-errors from being a problem.
+#define PARAMETER_AWAITING_IMPL(param) (void)(param)
+
 // compile with the 'exec' command and extra posix stuff. Very stupid.
 #define LET_ME_SHOOT_MY_OWN_FOOT 1
 
@@ -78,12 +81,13 @@ typedef struct{
 
 } mlyFile;
 
-#define ver "0.0.1"
+#define ver "0.0.2"
 
 int should_quit = 0;
 
 // always adds 3 to cx as offset. cy is +1
-ssize_t cx = 0,cy = 0;
+// hopefully never can accidentally go negative? (todo: verify)
+size_t cx = 0,cy = 0;
 
 char spinner(char state){
     switch (state) {
@@ -98,7 +102,7 @@ char spinner(char state){
 
 int deallocateFile(mlyFile * inst,bool doSelf){
 
-    for(int i = 0; i < inst->lines; i++){
+    for(size_t i = 0; i < inst->lines; i++){
         free(inst->buffer[i]); // will work because we (questionably) malloc'ed everything.
     }
 
@@ -120,7 +124,7 @@ int saveFile(mlyFile * inst){
     FILE * write = fopen(inst->savePath, "w");
 
     // clear file crappily
-    fprintf(write, "");
+    fprintf(write, "%s","");
 
     fclose(write);
 
@@ -129,7 +133,7 @@ int saveFile(mlyFile * inst){
 
 
 
-    for(int i = 0; i < inst->lines; i++){
+    for(size_t i = 0; i < inst->lines; i++){
         // incompetent.
         fprintf(write2, "%s%s",inst->buffer[i],i+1 == inst->lines ? "" : "\n");
     }
@@ -143,7 +147,7 @@ int saveFile(mlyFile * inst){
     return 0;
 }
 
-char * rm_char(char * line,char insertion,size_t pos){
+char * rm_char(char * line,size_t pos){
 
     int s = 0;
 
@@ -206,7 +210,7 @@ int remove_newline(mlyFile * inst,size_t position_x,size_t position_y){
     
     char * prev = inst->buffer[inst->lines];
 
-    int x;
+    size_t x;
     // should do nothing if already at edge.
     for(x = inst->lines; x >= position_y; x--){
 
@@ -272,7 +276,7 @@ void insert_newline(mlyFile * inst,size_t position_x,size_t position_y){
 
 
     // should do nothing if already at edge.
-    for(int i = position_y + 1; i < inst->lines - 1; i++){
+    for(size_t i = position_y + 1; i < inst->lines - 1; i++){
         //swap downwards by changing what our pointers point to.
         // we don't have to free since nothing was created.
         char * p2 = inst->buffer[i + 1];
@@ -341,6 +345,11 @@ mlyFile * readFile(const char * path){
         memcpy(lines[ln], line, r);
         lines[ln][r] = '\0';
 
+        // visual-only fix
+        if(lines[ln][r-1] == '\n'){
+            lines[ln][r-1] = '\0';
+        }
+
         ln++;
     }
 
@@ -370,12 +379,20 @@ mlyFile * readFile(const char * path){
 typedef struct{
     unsigned long fileReference;
     bool reallocated;
-    char * message;
+    const char * message;
+    int8_t lastCode;
 }mly_result_t;
 
-signed int cmdparse(char * command,char * env[],mlyFile * inst,mly_result_t * res){
+
+
+int8_t cmdparse(char * command,char * env[],mlyFile * inst,mly_result_t * res){
 
     if(!command) return -1;
+
+    PARAMETER_AWAITING_IMPL(env);
+
+    res->fileReference = 0;
+    res->reallocated = false;
 
     size_t cl = strlen(command);
     char * tmp = malloc(sizeof(char) * (cl + 1)); tmp[cl] = '\0';
@@ -409,17 +426,24 @@ signed int cmdparse(char * command,char * env[],mlyFile * inst,mly_result_t * re
                 free(tmp);
                 char * path = command + 5;
                 mlyFile * new;
-                deallocateFile(inst,true);
                 new = readFile(path);
                 if(new){
+                    deallocateFile(inst,true);
+
                     inst = new;
                     //return (unsigned long)inst;
                     res->fileReference = (unsigned long)inst;
                     res->reallocated = true;
                     return 0;
                 }else{
+                    res->message = "FILE_NOT_FOUND";
                     return -1;
                 }
+            }
+
+            if(strncmp("help", args, 4) == 0){
+                res->message = "NO_IMPLEMENTATION";
+                return -2;
             }
 
         break;
@@ -428,7 +452,7 @@ signed int cmdparse(char * command,char * env[],mlyFile * inst,mly_result_t * re
     
     free(tmp);
     
-    
+    res->message = "CMD_NOT_DEFINED";
     return -1;
     
 
@@ -488,8 +512,8 @@ char * cmdline;
 // literally crashes without char * env[]. WHY?!?
 int main(int argc, const char ** argv, char * env[]){
 
-    mlyFile * mainFile;
-
+    mlyFile * mainFile = {}; // initialized in stack purely so I can get zero pedantic warnings
+    mly_result_t cmd_result = {0,false,"",0};
 
     if(argc >= 2){
         mainFile = readFile(argv[1]);
@@ -529,6 +553,8 @@ int main(int argc, const char ** argv, char * env[]){
     init_pair(1, COLOR_BLUE,COLOR_BLACK);
     init_pair(2, COLOR_WHITE,COLOR_RED);
     init_pair(3, COLOR_MAGENTA,COLOR_BLACK);
+    init_color(32, 500, 500,500);
+    init_pair(4, 32,COLOR_BLACK);
 
 
 
@@ -559,7 +585,7 @@ int main(int argc, const char ** argv, char * env[]){
         }
 
         mvprintw(0, mx/2 - fnamesize - 12, "[%sFile: %s]",flag,mainFile->savePath);
-        mvprintw(0, mx - 12, "[Line:%lu/%lu]",cy,mainFile->lines);
+        mvprintw(0, mx - 16, "[Line:%lu/%lu]",cy,mainFile->lines);
 
         wattron(window, COLOR_PAIR(1));
         mvprintw(my-1, 16, "%s", cmdline);
@@ -579,10 +605,15 @@ int main(int argc, const char ** argv, char * env[]){
             mainFile->offsetX = 0;
         }
 
+        if(cmd_result.lastCode < 0 && strlen(cmdline) == 0){
+            wattron(window, COLOR_PAIR(2));
+            mvprintw(my-1, 16, "command returned error: %s (%i)",cmd_result.message,cmd_result.lastCode);
+            wattroff(window, COLOR_PAIR(2));
+        }
 
         // text buffer
         
-        for (int ln = 1; ln < my - 1; ln++) {
+        for (unsigned int ln = 1; ln < my - 1; ln++) {
 
             char * ref;
 
@@ -601,7 +632,15 @@ int main(int argc, const char ** argv, char * env[]){
                     break;
             }
             
+            if(ln + mainFile->offsetY> mainFile->lines){
+                wattron(window, COLOR_PAIR(4)); // make lines that aren't actually in the buffer grey.
+            }
+            
             mvprintw(ln, 1, "%lu",ln + mainFile->offsetY);
+            
+            if(ln + mainFile->offsetY> mainFile->lines){
+                wattroff(window, COLOR_PAIR(4));
+            }
             size_t szt = strlen(ref);
 
             if(szt > mx - 11){
@@ -610,7 +649,7 @@ int main(int argc, const char ** argv, char * env[]){
                 wattroff(window, COLOR_PAIR(3));
             }
 
-            for(int i = 5; i < mx - 5; i++){
+            for(unsigned int i = 5; i < mx - 5; i++){
                 size_t loc = i-5 + mainFile->offsetX;
                 if(loc < szt){
                     mvaddch(ln, i, ref[loc]);
@@ -633,7 +672,7 @@ int main(int argc, const char ** argv, char * env[]){
         //mvaddch(cy + 1, cx + 4, 'x');
         
 
-        char * fmt;
+        char * fmt = "";
         switch (navmode) {
             case 0:
             if(strlen(cmdline) > 0){
@@ -664,7 +703,12 @@ int main(int argc, const char ** argv, char * env[]){
  //       while((input = mvgetch(cy + 1,cx + 3)) != ERR){
     if(navmode == 0){
 
-     
+        size_t ppage_verify = max( cy -  my - 2, 0);
+
+        if(ppage_verify > cy){
+            // overflow ocurred
+            ppage_verify = 0;
+        }
 
         switch(input){
 
@@ -723,7 +767,7 @@ int main(int argc, const char ** argv, char * env[]){
                 }
                 break;
             }
-            mainFile->buffer[cy] = rm_char(mainFile->buffer[cy], input, cx + 1);
+            mainFile->buffer[cy] = rm_char(mainFile->buffer[cy], cx + 1);
             mainFile->fflags |= FILE_CHANGES_UNSAVED;
             break;
 
@@ -736,7 +780,7 @@ int main(int argc, const char ** argv, char * env[]){
                 }
                 break;
             }
-            mainFile->buffer[cy] = rm_char(mainFile->buffer[cy], input, cx);
+            mainFile->buffer[cy] = rm_char(mainFile->buffer[cy], cx);
             mainFile->fflags |= FILE_CHANGES_UNSAVED;
             cx--;
             break;
@@ -762,7 +806,7 @@ int main(int argc, const char ** argv, char * env[]){
         break;
         
         case KEY_PPAGE:
-            cy = max(cy - my - 2,0);
+            cy = ppage_verify;
         break;
 
         default:
@@ -778,21 +822,13 @@ int main(int argc, const char ** argv, char * env[]){
         }
     } else if (navmode == 1){
 
-        long parse;
-        mly_result_t cmd_result = {};
-
         switch (input) {
 
         
         case ENTER_OR_CTRL_J:
             
-            parse = cmdparse(cmdline,env,mainFile,&cmd_result);
+            cmd_result.lastCode = cmdparse(cmdline,env,mainFile,&cmd_result);
 
-            if(parse == -1){
-                wattron(window, COLOR_PAIR(2));
-                mvprintw(my-1, 16, "Cmd: \"%s\" returned error: %u", cmdline,-1);
-                wattroff(window, COLOR_PAIR(2));
-            }
             if (cmd_result.reallocated){
                 mainFile = (mlyFile*)cmd_result.fileReference;
                 navmode = 0;
@@ -833,14 +869,14 @@ int main(int argc, const char ** argv, char * env[]){
         break;
 
         case KEY_DC:
-            cmdline = rm_char(cmdline, input, cmd_pos + 1);
+            cmdline = rm_char(cmdline, cmd_pos + 1);
             break;
 
         case KEY_BACKSPACE:
             if(cmd_pos <= 0){
                 break;
             }
-            cmdline = rm_char(cmdline, input, cmd_pos);
+            cmdline = rm_char(cmdline, cmd_pos);
             cmd_pos--;
             break;
 
